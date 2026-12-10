@@ -20,7 +20,7 @@
     notes: document.getElementById("notes") };
   const ascii = document.createElement("canvas"), actx = ascii.getContext("2d");
   const glows = [2, 4, 8].map((s) => ({ s, el: document.createElement("canvas") }));
-  let COLS, ROWS, N, W, H, S, lum, rgb, fx, img, px32, stars;
+  let COLS, ROWS, N, W, H, S, lum, rgb, fx, still, img, px32, stars;   // still[i]: picture cell, its character never reshuffles
 
   function layout() {
     FONT = `${grid.px}px Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace`;
@@ -37,7 +37,7 @@
     S = Math.min(ROWS / 72, (COLS * ASPECT) / 88);         // countdown art is drawn in a 72-row space, scaled to fit
     view.width = ascii.width = W; view.height = ascii.height = H;
     for (const g of glows) { g.el.width = Math.ceil(W / g.s); g.el.height = Math.ceil(H / g.s); }
-    lum = new Float32Array(N); rgb = new Float32Array(N * 3); fx = new Int32Array(N);
+    lum = new Float32Array(N); rgb = new Float32Array(N * 3); fx = new Int32Array(N); still = new Uint8Array(N);
     img = actx.createImageData(W, H); px32 = new Uint32Array(img.data.buffer);
     stars = [];
     const density = grid.rows ? 1.2 : 2;
@@ -62,7 +62,7 @@
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) fn(r * COLS + c, vX(c), vY(r), r, c);
   }
   function set(i, l, col) {
-    lum[i] = l; fx[i] = 0;
+    lum[i] = l; fx[i] = 0; still[i] = 0;
     const j = i * 3; rgb[j] = col[0]; rgb[j + 1] = col[1]; rgb[j + 2] = col[2];
   }
   function glyph(r, c, ch, l, col) {
@@ -107,7 +107,7 @@
         let level = 0;
         while (level < LEVELS.length && L >= LEVELS[level]) level++;
         if (level === 0) continue;
-        m = mask(BUCKET_CODES[START[level] + hash3(r, c, fidx) % COUNT[level]]);
+        m = mask(BUCKET_CODES[START[level] + hash3(r, c, still[i] ? 1 : fidx) % COUNT[level]]);
       }
       const k = (0.45 + 0.75 * L) * 1.6, j = i * 3;
       const R = Math.min(255, 255 * rgb[j] * k) | 0, G = Math.min(255, 255 * rgb[j + 1] * k) | 0, B = Math.min(255, 255 * rgb[j + 2] * k) | 0;
@@ -145,7 +145,7 @@
   const FLICK = reduce ? 0 : 1;
 
   function backdrop(t) {                                   // night sky: twinkling stars
-    lum.fill(0); fx.fill(0);
+    lum.fill(0); fx.fill(0); still.fill(0);
     for (const s of stars) {
       lum[s.i] = 0.07 + 0.1 * (0.5 + 0.5 * Math.sin(t * 1.3 * FLICK + s.p));
       const j = s.i * 3;
@@ -242,7 +242,7 @@
     const base = wide ? 0.26 + 0.7 * Math.pow(clamp((luma - 0.18) / 0.78), 0.95) : 0.5 + 0.45 * luma;
     const L = clamp((base + (extra || 0)) * Math.min(1, a * 1.4));
     const k = (0.45 + 0.75 * L) * 1.6, j = i * 3, lift = 1.25 / k;       // lift the darks so every inch of the subject shows
-    lum[i] = L; fx[i] = 0;
+    lum[i] = L; fx[i] = 0; still[i] = 1;
     const g = wide ? 0.68 : 0.8;
     rgb[j] = Math.pow(col[0], g) * lift; rgb[j + 1] = Math.pow(col[1], g) * lift; rgb[j + 2] = Math.pow(col[2], g) * lift;
   }
@@ -469,26 +469,10 @@
   const dust = (r, c, l, col, k) => glyph(Math.round(r), Math.round(c), "*+.'`"[k % 5], l, col);   // one little sparkle
   const COOL = (u, v) => lerp3([0.55, 0.85, 1], [0.8, 0.62, 1], v);
 
-  // scene 1: the countdown, with the digits from art/numbers.txt
-  const countdown = {
-    grid: HI,
-    start() { curtainLive = false; say("Counting down to " + C.age + "."); },
-    frame(t) {
-      backdrop(t);
-      const n = C.countdownFrom;
-      if (t < n) {
-        const step = Math.floor(t), st = t - step, k = n - step;
-        if (SP["d" + k]) sprite(SP["d" + k], { x: COLS / 2, y: ROWS * 0.47, h: ROWS * 0.5 * (1 + 0.3 * (1 - easeOut(st * 3))), alpha: 1 - smoothstep(0.78, 1, st), lo: 0.2, gain: 1.7,
-          color: (u, v, d) => lerp3(COOL(u, v), [1, 1, 1], clamp(d - 0.6) * 1.2) });
-        setCap("Counting down to " + C.age);
-      }
-      if (t > n + 0.1) return "next";
-    },
-  };
   // scene 2: the big number and the party
   const party = {
     grid: HI,
-    start() { curtainLive = false; say("Hurray! Happy birthday, " + C.name + ". You are " + C.age + "."); },
+    start() { curtainLive = false; say("Happy birthday, " + C.name + ". You are " + C.age + "."); },
     frame(t) {
       backdrop(t);
       const digits = String(C.age).split("").filter((ch) => SP["d" + ch]), h = ROWS * 0.5 * (1 + 0.45 * (1 - easeOut(t * 2.2)));
@@ -503,7 +487,6 @@
         confetti(t, 0, 32, 100, 3);
         for (const [bt, bx, by] of BURSTS) firework(t - bt, bx * COLS, by * ROWS, Math.round(bt * 10), Math.round(bx * 10));
       }
-      setTitle(t > 0.5 ? "Hurray! Happy birthday, " + C.name : "");
       if (t > 8.5) return "next";
     },
   };
@@ -526,48 +509,76 @@
 
   // scene 3: a fairy appears from nowhere, waves her wand and writes "Happy Birthday" in the air; that fades, and flowers
   // grow in from the left and right (one from above and one from below on each side). Then the cake.
-  const MG = { wave: 2.2, hbdAt: 3.4, hbdD: 2.6, hbdOut: 9.5, hbdOutD: 3, fairyOut: 12, flowers: 12.5, flowersD: 3.8, end: 19 };
+  const MG = { arm: 1.6, armD: 1.4, wandAt: 3.0, wave: 3.9, hbdAt: 5.5, hbdD: 2.8, hbdOut: 11.8, hbdOutD: 3, fairyOut: 14.4, flowers: 14.9, flowersD: 3.8, end: 21.5 };
+  // the arm (shoulder to the sparkle at her hand) is drawn on its own so it can move; the rest of her holds still
+  const armArt = (u, v) => {
+    const x = u * 96, y = v * 71, a = smoothstep(61, 63, x) * smoothstep(20, 22, y) * (1 - smoothstep(36, 38, y)), b = smoothstep(73, 75, x) * smoothstep(11, 13, y) * (1 - smoothstep(36, 38, y));
+    return Math.max(a, b);
+  };
   const magic = {
     grid: HI,
-    start() { say("A fairy appears, waves her wand and writes Happy Birthday in the air. Then flowers grow in from the sides."); },
+    start() { say("Tinker Bell appears, reaches out her hand, takes her magic wand, waves it and writes Happy Birthday in the air. Then flowers grow in from the sides."); },
     frame(t) {
       backdrop(t);
       const wide = W / H >= 1.15, fh = ROWS * (wide ? 0.72 : 0.5);
       const L = wide ? { fx: COLS * 0.27, fy: ROWS * 0.54, bx: COLS * 0.66, by: ROWS * 0.42, bh: Math.min(ROWS * 0.42, COLS * 0.5 / 2.16) }
                      : { fx: COLS * 0.4, fy: ROWS * 0.7, bx: COLS * 0.5, by: ROWS * 0.27, bh: Math.min(ROWS * 0.3, COLS * 0.9 / 2.16) };
-      const fairyAt = (tt) => ({ x: L.fx + 2 * Math.sin(tt * 1.1), y: L.fy + ROWS * 0.012 * Math.sin(tt * 1.4), h: fh, px: 0.5, py: 0.55,
-        rot: 0.11 * smoothstep(MG.wave, MG.wave + 0.5, tt) * (1 - 0.7 * smoothstep(MG.hbdAt + MG.hbdD, MG.hbdAt + MG.hbdD + 1.5, tt)) * Math.sin(tt * 15 * FLICK) });
-      const fo = fairyAt(t), fairyA = (1 - smoothstep(MG.fairyOut, MG.fairyOut + 1.6, t)), appear = clamp((t - 0.2) / 1.8);
-      // 1) the fairy: sparkles gather, then she is there
+      const SH = [0.646, 0.338];                                            // her shoulder, as a fraction of the picture
+      // everything about the wand at time tt: the arm angle, where her hand is, and where the wand's tip is
+      const geom = (tt) => {
+        const body = { x: L.fx + 1.5 * Math.sin(tt * 0.8), y: L.fy + ROWS * 0.01 * Math.sin(tt * 1.2), h: fh };    // she floats gently (no shaking)
+        const reach = easeInOut((tt - MG.arm) / MG.armD), wp = (tt - MG.wave) / 0.9, swing = wp > 0 && wp < 2 ? Math.sin(wp * TAU) : 0;      // two waves, then she holds the wand still
+        const armRot = (1 - reach) * 1.15 + (reduce ? 0 : swing * 0.3);
+        const hand = spriteTip(SP.fairy, { ...body, px: SH[0], py: SH[1], rot: armRot });
+        const len = fh * 0.3 * easeOut((tt - MG.wandAt) / 0.9), ang = 0.95 - armRot + (reduce ? 0 : swing * 0.45);
+        return { body, armRot, hand, len, ang, tip: [hand[0] + Math.cos(ang) * len / ASPECT, hand[1] - Math.sin(ang) * len] };
+      };
+      const G = geom(t), fairyA = 1 - smoothstep(MG.fairyOut, MG.fairyOut + 1.6, t), appear = clamp((t - 0.2) / 1.8);
+      // 1) she appears out of gathering sparkles; her arm starts tucked, then her hand comes out
       if (fairyA > 0) {
-        sprite(SP.fairy, { ...fo, alpha: fairyA * smoothstep(0.1, 0.6, appear), lo: 0.2, gain: 1.8,
-          show: (u, v) => smoothstep(noise2(u * 3, v * 3) * 0.7, noise2(u * 3, v * 3) * 0.7 + 0.35, appear * 1.1),
-          color: (u, v, d) => tinkerbell(u, v, d, t) });
+        const common = { alpha: fairyA * smoothstep(0.1, 0.6, appear), lo: 0.2, gain: 1.8, color: (u, v, d) => tinkerbell(u, v, d, t) };
+        const dis = (u, v) => smoothstep(noise2(u * 3, v * 3) * 0.7, noise2(u * 3, v * 3) * 0.7 + 0.35, appear * 1.1);
+        sprite(SP.fairy, { ...G.body, ...common, show: (u, v) => dis(u, v) * (1 - armArt(u, v)) });
+        sprite(SP.fairy, { ...G.body, ...common, px: SH[0], py: SH[1], rot: G.armRot, show: (u, v) => dis(u, v) * armArt(u, v) });
         if (!reduce && t < 2.4) for (let k = 0; k < 70; k++) {
           const ang = rnd(k, 31) * TAU, R0 = (0.45 + 0.5 * rnd(k, 32)) * fh, e = easeOut(clamp((t - rnd(k, 33) * 0.6) / 1.6));
-          dust(fo.y + Math.sin(ang) * R0 * (1 - e), fo.x + Math.cos(ang) * R0 * (1 - e) * 1.2, 0.9 * (1 - e) * Math.min(1, t * 3), [1, 0.9, 0.6 + 0.4 * rnd(k, 34)], k);
+          dust(G.body.y + Math.sin(ang) * R0 * (1 - e), G.body.x + Math.cos(ang) * R0 * (1 - e) * 1.2, 0.9 * (1 - e) * Math.min(1, t * 3), [1, 0.9, 0.6 + 0.4 * rnd(k, 34)], k);
+        }
+        // 2) the wand appears in her hand: a stick with a bright star at the tip
+        if (G.len > 0.5) {
+          const steps = Math.ceil(G.len * 1.6);
+          for (let i = 0; i <= steps; i++) {
+            const f = i / steps, rr = G.hand[1] - Math.sin(G.ang) * G.len * f, cc = G.hand[0] + Math.cos(G.ang) * G.len * f / ASPECT;
+            const wc = lerp3([0.95, 0.75, 0.45], [1, 0.95, 0.75], f);
+            glyph(Math.round(rr), Math.round(cc), "/", 1, wc); glyph(Math.round(rr), Math.round(cc) + 1, "/", 0.8, wc);        // two characters wide: easier to see
+          }
+          const tw = 0.75 + 0.25 * Math.sin(t * 9 * FLICK), [tc, tr] = G.tip, big = Math.max(2, Math.round(fh / 22));
+          for (let q = -big; q <= big; q++) {
+            glyph(Math.round(tr), Math.round(tc + q * 1.4), q === 0 ? "*" : "-", (1 - Math.abs(q) / (big + 1)) * tw * fairyA, [1, 0.95, 0.6]);
+            glyph(Math.round(tr + q), Math.round(tc), q === 0 ? "*" : "|", (1 - Math.abs(q) / (big + 1)) * tw * fairyA, [1, 0.95, 0.6]);
+          }
         }
       }
-      // 2) sparks pour from the wand
+      // 3) sparks pour from the wand tip while she waves it
       if (!reduce && t > MG.wave && t < MG.hbdAt + MG.hbdD + 3) for (let k = 0; k < 130; k++) {
-        const tb = MG.wave + 0.1 + k * 0.045, age = t - tb; if (age < 0 || age > 1.5) continue;
-        const [tc, tr] = spriteTip(SP.fairy, fairyAt(tb)), a = 1 - age / 1.5;
+        const tb = MG.wave + 0.1 + k * 0.05, age = t - tb; if (age < 0 || age > 1.5) continue;
+        const [tc, tr] = geom(tb).tip, a = 1 - age / 1.5;
         dust(tr + ((rnd(k, 35) - 0.5) * 6 - 5) * age * (ROWS / 90) + 14 * age * age, tc + (rnd(k, 36) - 0.3) * 16 * age * (ROWS / 90), 0.95 * a,
           [[1, 0.85, 0.45], [1, 0.6, 0.85], [0.6, 0.9, 1]][k % 3], k);
       }
-      // 3) "Happy Birthday" grows out of the wand tip, hangs there, then dissolves
+      // 4) "Happy Birthday" comes out of the wand tip, hangs in the air, then dissolves
       const he = easeOut(clamp((t - MG.hbdAt) / MG.hbdD)), g2 = clamp((t - MG.hbdOut) / MG.hbdOutD);
       if (t >= MG.hbdAt && g2 < 1) {
-        const [tc, tr] = spriteTip(SP.fairy, fo), bob = reduce ? 0 : Math.sin(t * 1.3) * ROWS * 0.008;
+        const [tc, tr] = G.tip, bob = reduce ? 0 : Math.sin(t * 1.3) * ROWS * 0.008;
         sprite(SP.hbd, { x: tc + (L.bx - tc) * he, y: tr + (L.by - tr) * he + bob, h: L.bh * (0.05 + 0.95 * he), lo: 0.3, gain: 2.2,
           alpha: smoothstep(MG.hbdAt, MG.hbdAt + 0.5, t),
           show: (u, v) => {
-            const wipe = smoothstep(u * 0.7 - 0.05, u * 0.7 + 0.25, he * 1.0), nz = noise2(u * 3, v * 3), dis = clamp((nz - (g2 * 1.4 - 0.2)) * 6);
+            const wipe = smoothstep(u * 0.7 - 0.05, u * 0.7 + 0.25, he), nz = noise2(u * 3, v * 3), dis = clamp((nz - (g2 * 1.4 - 0.2)) * 6);
             return wipe * dis;
           },
           color: (u, v, d) => lerp3(lerp3([1, 0.82, 0.45], [1, 0.95, 0.85], v), [1, 1, 1], 0.2 + 0.2 * Math.sin(t * 4 * FLICK + u * 20)) });
       }
-      // 4) flowers grow in from both sides
+      // 5) flowers grow in from both sides
       const gf = clamp((t - MG.flowers) / MG.flowersD);
       if (gf > 0) {
         const fh2 = Math.min(ROWS * 0.55, COLS * 0.32), fw = SP.flower.cols * (fh2 / SP.flower.rows) * KX / ASPECT;
@@ -631,7 +642,7 @@
         if (this.outAt.length === n) this.doneAt = this.lastT;
       } else if (this.lastT > this.doneAt + 1.6) {         // all out: keep scrolling to open the letter
         this.extra = clamp(this.extra + d / 600, 0, 1);
-        if (this.extra >= 1) goto(5);
+        if (this.extra >= 1) goto(4);
       }
     },
     frame(t, T) {
@@ -710,13 +721,36 @@
     return lines;
   }
   const SCRAMBLE = "#@$%&8WM*+=";
+  // highlight[pi][k] is true for characters inside a phrase listed in config.highlight
+  const HL = C.letter.map((p) => {
+    const arr = new Array(p.length).fill(false);
+    for (const ph of C.highlight || []) { const at = p.toLowerCase().indexOf(ph.toLowerCase()); if (at >= 0) arr.fill(true, at, at + ph.length); }
+    return arr;
+  });
+  // 5x7 block letters for the finale under the letter (only the letters the config line needs)
+  const BLOCK = {
+    A: "01110 10001 10001 11111 10001 10001 10001", D: "11110 10001 10001 10001 10001 10001 11110", E: "11111 10000 10000 11110 10000 10000 11111",
+    I: "11111 00100 00100 00100 00100 00100 11111", M: "10001 11011 10101 10101 10001 10001 10001", N: "10001 11001 10101 10011 10001 10001 10001",
+    O: "01110 10001 10001 10001 10001 10001 01110", R: "11110 10001 10001 11110 10100 10010 10001", S: "01111 10000 10000 01110 00001 00001 11110",
+    U: "10001 10001 10001 10001 10001 10001 01110", Y: "10001 10001 01010 00100 00100 00100 00100",
+  };
+  const finaleCells = (str) => {                         // -> { cells: [[col, row]], cols }
+    const cells = []; let col = 0;
+    for (const ch of str.toUpperCase()) {
+      if (ch === " " || !BLOCK[ch]) { col += 3; continue; }
+      BLOCK[ch].split(" ").forEach((row, y) => { for (let x = 0; x < 5; x++) if (row[x] === "1") cells.push([col + x, y]); });
+      col += 6;
+    }
+    return { cells, cols: Math.max(1, col - 1) };
+  };
+  const FINALE = (C.finale || []).map(finaleCells), FIN_COLS = Math.max(1, ...FINALE.map((f) => f.cols));
 
   const letter = {
     grid: HI, done: false, extra: 0, skip: 0,
     start() { this.done = false; this.extra = 0; this.skip = 0; say(C.letter.join(" ") + " Scroll, swipe or press the down arrow to walk into the garden."); },
     scroll(d) {
       if (!this.done) { this.skip += Math.max(0, d) * 0.015; return; }            // scrolling fast-forwards the envelope and the typing
-      { this.extra = clamp(this.extra + d / 600, 0, 1); if (this.extra >= 1) goto(6); } },
+      { this.extra = clamp(this.extra + d / 600, 0, 1); if (this.extra >= 1) goto(5); } },
     frame(t0) {
       const t = t0 + this.skip;
       backdrop(t);
@@ -731,7 +765,7 @@
         if (!reduce && col[0] + col[1] + col[2] > 2.4 && hash3(r, c, Math.floor(t * 4)) % 600 === 0) { set(i, 1, [1, 1, 0.95]); return; }
         const T0 = (1 - nv) * 1.2 + 0.5 * noise2(nu, nv), show = smoothstep(T0, T0 + 0.5, t);
         if (show > 0) paintCell(i, a * show * dim, col, sweep(nu, nv, t) * 1.5);
-      }, (nv) => wind(nv, t * 1.4, 0.012 * COLS, 1.0));
+      }, (nv) => wind(nv, t * 1.4, 0.0015 * COLS, 1.0));   // stiff paper: barely sways, so rows never tear
       fireflies(t, 0.6);
 
       // ---- the letter: an ASCII frame and typed text, drawn on the canvas so it glows like everything else
@@ -740,12 +774,18 @@
       const cw = actx.measureText("M").width, n = Math.max(16, Math.floor(boxMax / cw) - 4), lh = fs * 1.62;
       const body = [];
       C.letter.forEach((txt, pi) => { if (pi) body.push(null); wrap(txt, n).forEach((ln) => body.push({ ln, pi })); });
-      const boxW = (n + 4) * cw, boxH = (body.length + 4) * lh;
-      const fx_ = wide ? innerWidth * 0.52 + boxW / 2 : innerWidth / 2, fy_ = wide ? innerHeight / 2 : innerHeight * 0.5;
+      const boxW = (n + 4) * cw;
+      const fCell = Math.min(((n + 2) * cw) / FIN_COLS, 8), fSize = fCell / 0.6, fRow = fSize * 1.1, fLine = 7 * fRow + fRow * 1.2;     // finale: one block-letter line per config.finale entry
+      const finaleH = FINALE.length ? FINALE.length * fLine + lh * 0.6 : 0, finaleY = (body.length + 2.3) * lh;
+      const boxH = (body.length + 4) * lh + finaleH;
+      const kk = Math.min(innerWidth / W, innerHeight / H), vh = H * kk, vy = (innerHeight - vh) / 2;   // the visible canvas: text outside it is clipped
+      const fit = Math.min(1, (vh - 130) / boxH);                              // keep the box inside it, above the caption
+      const fx_ = wide ? innerWidth * 0.52 + boxW / 2 : innerWidth / 2, fy_ = vy + (vh - 100) / 2;
       const mouth = toPx(cx + 0.1 * w / 2, top + 0.34 * h);                  // where the letter sticks out of the envelope
-      const pp = easeBack((t - TL.pop) / TL.popD), sc = Math.max(0.02, pp), vis = t >= TL.pop;
+      const pp = easeBack((t - TL.pop) / TL.popD), sc = Math.max(0.02, pp * fit), vis = t >= TL.pop;
       const mv = easeInOut((t - TL.pop) / TL.popD), cxp = mouth.x + (fx_ - mouth.x) * mv, cyp = mouth.y + (fy_ - mouth.y) * mv - Math.sin(Math.PI * mv) * 28, rot = (1 - mv) * -0.14;
-      let typedAny = -1, lastX = 0, lastY = 0, done = t > TL.type + letterEnd;
+      const typed = t > TL.type + letterEnd, fin0 = TL.type + letterEnd + 0.5, fk = reduce ? 0.01 : 1;
+      let typedAny = -1, lastX = 0, lastY = 0, done = t > fin0 + (FINALE.length ? 1.6 * fk + 0.5 * FINALE.length : 0.3);
       const tt = t - TL.type;
       overlays.push((g) => {
         g.textBaseline = "top"; g.font = `${fs}px Menlo, Consolas, "DejaVu Sans Mono", monospace`;
@@ -756,14 +796,29 @@
         }
         if (!vis) return;
         g.save(); g.translate(cxp, cyp); g.rotate(rot); g.scale(sc, sc); g.translate(-boxW / 2, -boxH / 2);
-        g.fillStyle = "rgba(255,225,185,0.035)"; g.fillRect(0, 0, boxW, boxH);
-        const bc = "rgba(255,184,96,0.85)";
-        g.fillStyle = bc;
-        const label = " a letter to myself ", pad = Math.max(0, n + 4 - 3 - label.length - 1);
-        g.fillText("+--" + label + "-".repeat(pad) + "+", 0, 0);
-        g.fillText("+" + "-".repeat(n + 2) + "+", 0, boxH - lh);
-        for (let r = 1; r < body.length + 3; r++) { g.fillText("|", 0, r * lh); g.fillText("|", (n + 3) * cw, r * lh); }
-        if (sc > 0.7 && tt > 0) {
+        // paper: a soft warm sheet with faint ruled lines, framed by a border of little marks
+        const paper = g.createLinearGradient(0, 0, boxW, boxH);
+        paper.addColorStop(0, "rgba(255,232,214,0.13)"); paper.addColorStop(1, "rgba(255,196,224,0.09)");
+        g.fillStyle = paper; g.fillRect(0, 0, boxW, boxH);
+        g.fillStyle = "rgba(255,150,190,0.13)";
+        for (let r = 2; r < body.length + 2; r++) g.fillRect(2 * cw, r * lh + fs + 4, n * cw, 1);
+        const GOLDC = "rgba(255,184,96,0.85)", ROSEC = "rgba(255,140,185,0.95)", ORN = "~*~o";
+        const edge = (y, from, count) => { for (let i = 0; i < count; i++) { const ch = ORN[(from + i) % 4]; g.fillStyle = ch === "*" || ch === "o" ? ROSEC : GOLDC; g.fillText(ch, (from + i) * cw, y); } };
+        const label = " a letter to myself ";
+        g.fillStyle = ROSEC; g.fillText("@~", 0, 0); g.fillText("~@", (n + 2) * cw, 0);
+        g.fillStyle = "rgb(255,214,150)"; g.fillText(label, 2 * cw, 0);
+        edge(0, 2 + label.length, n - label.length);
+        g.fillStyle = ROSEC; g.fillText("@", 0, boxH - lh); g.fillText("@", (n + 3) * cw, boxH - lh);
+        edge(boxH - lh, 1, n + 2);
+        for (let y = lh, r = 0; y < boxH - lh - 1; y += lh, r++) {
+          g.fillStyle = r % 4 === 1 ? ROSEC : "rgba(255,184,96,0.5)";
+          const ch = r % 4 === 1 ? "*" : ":"; g.fillText(ch, 0, y); g.fillText(ch, (n + 3) * cw, y);
+        }
+        { const hx = boxW / 2, hy = boxH - lh * 0.45, hs = lh * 0.42;           // a little heart seal on the bottom edge
+          g.fillStyle = "rgb(255,120,170)"; g.beginPath(); g.moveTo(hx, hy + hs);
+          g.bezierCurveTo(hx - hs * 1.7, hy, hx - hs * 0.9, hy - hs * 1.3, hx, hy - hs * 0.4);
+          g.bezierCurveTo(hx + hs * 0.9, hy - hs * 1.3, hx + hs * 1.7, hy, hx, hy + hs); g.fill(); }
+        if (pp > 0.7 && tt > 0) {
           body.forEach((row, ri) => {
             if (!row) return;
             const y = (2 + ri) * lh;
@@ -773,12 +828,25 @@
               const age = tt - at, x = (2 + ci) * cw;
               if (cell.ch === " ") return;
               const fresh = Math.max(0, 1 - age * 3);
-              g.fillStyle = row.pi === 0 ? "rgb(255,150,185)" : fresh > 0 ? `rgb(255,${200 + 40 * (1 - fresh) | 0},${120 + 90 * (1 - fresh) | 0})` : "rgb(255,238,205)";
+              g.fillStyle = row.pi === 0 ? "rgb(255,150,185)" : fresh > 0 ? `rgb(255,${200 + 40 * (1 - fresh) | 0},${120 + 90 * (1 - fresh) | 0})` : HL[row.pi][cell.k] ? "rgb(255,160,205)" : "rgb(255,238,205)";
               g.fillText(age < 0.09 && !reduce ? SCRAMBLE[(ci * 7 + ri * 3 + Math.floor(t * 30)) % SCRAMBLE.length] : cell.ch, x, y);
               typedAny = row.pi; lastX = x + cw; lastY = y;
             });
           });
-          if (!done && typedAny >= 0 && Math.floor(t * 2.5) % 2 === 0) { g.fillStyle = "rgb(255,200,110)"; g.fillText("_", lastX, lastY); }
+          if (!typed && typedAny >= 0 && Math.floor(t * 2.5) % 2 === 0) { g.fillStyle = "rgb(255,200,110)"; g.fillText("_", lastX, lastY); }
+        }
+        if (pp > 0.7 && typed && FINALE.length) {                              // the last line, in big block letters: sweeps in left to right, then shimmers
+          g.font = `bold ${fSize * 1.2}px Menlo, Consolas, "DejaVu Sans Mono", monospace`;
+          FINALE.forEach((line, li) => {
+            const x0 = (boxW - line.cols * fCell) / 2, y0 = finaleY + li * fLine;
+            for (const [cx_, cy_] of line.cells) {
+              const age = t - (fin0 + li * 0.5 * fk + (cx_ / line.cols) * 1.4 * fk);
+              if (age < 0) continue;
+              const u = (cx_ + li * 4) / FIN_COLS + 0.12 * Math.sin(t * 2 - cx_ * 0.35 * (reduce ? 0 : 1)), k2 = clamp(u);
+              g.fillStyle = `rgb(255,${214 - 64 * k2 | 0},${120 + 70 * k2 | 0})`;
+              g.fillText(age < 0.15 && !reduce ? SCRAMBLE[(cx_ * 5 + cy_ * 3 + Math.floor(t * 30)) % SCRAMBLE.length] : "@", x0 + cx_ * fCell, y0 + cy_ * fRow);
+            }
+          });
         }
         g.restore();
       });
@@ -899,7 +967,7 @@
   };
 
   // ============================================================ scene manager
-  const scenes = [countdown, curtain, party, magic, cake, letter, garden];
+  const scenes = [curtain, party, magic, cake, letter, garden];
   let cur = Number(Q.get("scene")) || 0, t0 = performance.now() - (Number(Q.get("t")) || 0) * 1000, exiting = null;
   const sceneTime = () => (performance.now() - t0) / 1000;
   const fadeEls = [ui.cap, ui.title, ui.notes];
