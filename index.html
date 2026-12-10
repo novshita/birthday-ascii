@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#070813">
 <title>Happy birthday</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -10,10 +11,12 @@
 <canvas id="view" aria-hidden="true"></canvas>
 <div id="ui">
   <div id="title" class="title"></div>
-  <div id="notes"></div>
+  <div id="notes" aria-hidden="true"></div>   <!-- the typed affirmations; screen readers get the full list from #sr-full -->
   <div id="cap" class="cap"></div>
 </div>
 <div id="sr" class="sr" aria-live="polite"></div>
+<div id="sr-full" class="sr"></div>
+<noscript><p style="position:fixed;top:0;left:0;right:0;z-index:2;margin:0;padding:1.5rem;text-align:center">This birthday page is drawn with JavaScript, which is switched off. Happy birthday!</p></noscript>
 <button id="next" type="button" hidden></button>
 <script src="js/config.js"></script>
 <script src="js/art.js"></script>

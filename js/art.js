@@ -4,9 +4,10 @@ window.ART = (function () {
   const clamp = (x, lo = 0, hi = 1) => (x < lo ? lo : x > hi ? hi : x);
   const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
   const easeOut = (x) => 1 - Math.pow(1 - clamp(x), 3);
-  const lerp3 = (a, b, k) => {
-    k = clamp(k);
-    return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  const lerp3 = (a, b, k, o) => {                // o: optional array to write into (hot loops pass a scratch one; o may be a)
+    k = clamp(k); o = o || [0, 0, 0];
+    o[0] = a[0] + (b[0] - a[0]) * k; o[1] = a[1] + (b[1] - a[1]) * k; o[2] = a[2] + (b[2] - a[2]) * k;
+    return o;
   };
   const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
   function hash3(a, b, c) {                    // stable pseudo-random: same input, same output
@@ -45,5 +46,11 @@ window.ART = (function () {
     { deep: [0.88, 0.30, 0.22], mid: [1.00, 0.56, 0.46], tip: [1.00, 0.86, 0.78] },   // coral
   ];
 
-  return { TAU, clamp, smoothstep, easeOut, lerp3, mul, hash3, rnd, BUCKETS, LEVELS, DIGITS, PALETTES };
+  // Midnight Cinema palette, true colours 0..1 (matches the CSS custom properties in css/style.css).
+  const PAL = {
+    night: [0.027, 0.031, 0.075], ivory: [0.953, 0.918, 0.827], champagne: [0.851, 0.753, 0.541],
+    rose: [0.788, 0.541, 0.612], lilac: [0.663, 0.608, 0.820],
+  };
+
+  return { TAU, clamp, smoothstep, easeOut, lerp3, mul, hash3, rnd, BUCKETS, LEVELS, DIGITS, PALETTES, PAL };
 })();
