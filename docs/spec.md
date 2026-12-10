@@ -11,7 +11,7 @@ One person: the owner of the birthday. Used once a year on desktop or phone.
 |---|-------|--------------|----------|
 | 0 | Butterfly curtain | A curtain of beads and butterflies drops in. Sweeping the pointer ripples it and plays chimes | Opens and moves on when swept or scrolled enough, or by itself after about 11 s |
 | 1 | The age | A beat of dark, then `CONFIG.age` opens under a soft halo, then fireworks and confetti | Automatic, about 10 s |
-| 2 | Fairy | Tinker Bell appears from sparkles, waves a wand, writes "Happy Birthday"; it dissolves and flowers grow in from the sides | Automatic, about 22 s |
+| 2 | Fairy | Tinker Bell appears from sparkles, waves a wand, writes "Happy Birthday"; it dissolves | Automatic, about 22 s |
 | 3 | Cake | Candles flicker and light the cake. "Make a wish." Candles go out one by one | Scroll, swipe or Down arrow to blow them out and on to the letter; or the buttons "Blow out the candles" and "Open your letter" |
 | 4 | Letter | An envelope settles, the letter unfolds and types `CONFIG.letter` with `CONFIG.highlight` phrases glowing, then `CONFIG.finale` in block letters | Scroll or Down arrow; or the button "Walk into the garden" |
 | 5 | Garden | A bouquet grows in a garden; each `CONFIG.affirmations` entry is typed in turn | Button: "Replay" (returns to scene 0) |

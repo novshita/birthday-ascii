@@ -294,9 +294,9 @@
     let best = 0, bv = 1e9; for (let x = 1; x < 60; x++) { const v = COLD[x - 1] + 2 * COLD[x] + COLD[x + 1]; if (v < bv) { bv = v; best = x; } } return best;
   };
   const KCHIME = 14, reach = () => ROWS * 0.12;       // how far the pointer's push reaches, in columns
-  let off = new Float32Array(0), vel = new Float32Array(0), heat = new Float32Array(0), voice = [], curKey = "", sweptPx = 0, pointer = { has: false };
+  let off = new Float32Array(0), vel = new Float32Array(0), lag = new Float32Array(0), lv = new Float32Array(0), heat = new Float32Array(0), voice = [], curKey = "", sweptPx = 0, pointer = { has: false };
   function buildCurtain() {                                    // rebuilt whenever the grid size changes
-    curKey = COLS + "x" + ROWS; off = new Float32Array(COLS); vel = new Float32Array(COLS); heat = new Float32Array(COLS);
+    curKey = COLS + "x" + ROWS; off = new Float32Array(COLS); vel = new Float32Array(COLS); lag = new Float32Array(COLS); lv = new Float32Array(COLS); heat = new Float32Array(COLS);
     voice = Array.from({ length: KCHIME }, (_, k) => ({ k, K: KCHIME, cool: 0 }));
   }
   function pushCurtain(col, dCols, speedPx) {                  // the pointer drags the cloth sideways near column col
@@ -315,6 +315,9 @@
         vel[c] = (vel[c] + ((l + r) / 2 - off[c]) * 0.3 - off[c] * 0.012) * 0.965;
       }
       for (let c = 0; c < COLS; c++) off[c] = clamp(off[c] + vel[c], -12, 12);
+      // weight: the lower part of the cloth trails the top and swings past it once before it settles. Both fields are smooth across
+      // neighbouring columns, so the picture bends as one piece and never tears.
+      for (let c = 0; c < COLS; c++) { lv[c] = (lv[c] + (off[c] - lag[c]) * 0.012) * 0.955; lag[c] = clamp(lag[c] + lv[c], -14, 14); }
     }
   }
   const toRows = (cx, cy) => {                                  // screen pixels -> cell column and row
@@ -372,8 +375,8 @@
       for (let k = 0; k < Math.ceil(half) + 14; k++) {            // k = distance from this side's outer edge, in cells
         const c = side ? COLS - 1 - k : k; if (c < 0 || c >= COLS) continue;
         for (let r = 0; r < rows; r++) {
-          const lean = (0.25 + 0.75 * r / ROWS), wob = sway * 1.3 * Math.sin(r * 0.07 + t * 0.9 + k * 0.045) * lean;
-          const X = k + shift + (side ? 1 : -1) * (off[c] * lean + wob);
+          const lean = (0.25 + 0.75 * r / ROWS), w = r / ROWS, wob = sway * 1.8 * Math.sin(r * 0.07 + t * 0.7 + k * 0.045) * lean;
+          const X = k + shift + (side ? 1 : -1) * ((off[c] * (1 - w) + lag[c] * w) * lean + wob);
           if (X < 0 || X > cut) continue;
           // smooth sample of the picture at this spot (the strands are thin, so we blend rather than skip characters)
           const sx = srcCol(X, sc, base);                         // every other copy is mirrored: no seams
@@ -459,22 +462,16 @@
     frame(t) {
       backdrop(t);
       // a beat of dark, then the age opens from its middle line outward under a soft halo; fireworks come after it has settled
-      const tt = reduce ? 9 : t - 0.6, digits = String(C.age).split("").filter((ch) => SP["d" + ch]);
-      const unit = digits.reduce((a, ch) => a + SP["d" + ch].cols / SP["d" + ch].rows * KX / ASPECT, 0) + 0.25 * (digits.length - 1);   // total width per unit of height
-      const h = Math.min(ROWS * 0.54 * (1 + 0.16 * (1 - easeOut(tt / 2.4))), COLS * 0.86 / unit);                                      // never wider than the screen
-      const widths = digits.map((ch) => SP["d" + ch].cols * (h / SP["d" + ch].rows) * KX / ASPECT), gap = h * 0.25, cy = ROWS * 0.47;
-      const ha = smoothstep(0.2, 2, tt) * 0.9;
-      if (ha > 0) for (let r = Math.max(0, Math.floor(cy - h * 0.85)); r <= Math.min(ROWS - 1, Math.ceil(cy + h * 0.85)); r++) for (let c = 0; c < COLS; c++) {
-        const dx = (c - COLS / 2) * ASPECT / (h * 1.05), dy = (r - cy) / (h * 0.75), fall = Math.exp(-2.6 * (dx * dx + dy * dy)), i = r * COLS + c;
+      const tt = reduce ? 9 : t - 0.6, sp = SP.age, cy = ROWS * 0.47;
+      const h = Math.min(ROWS * 0.34 * (1 + 0.16 * (1 - easeOut(tt / 2.4))), COLS * 0.86 / (sp.cols / sp.rows * KX / ASPECT));        // never wider than the screen
+      const ha = smoothstep(0.2, 2, tt) * 0.9, wipe = easeOut(clamp(tt / 2.4));
+      if (ha > 0) for (let r = Math.max(0, Math.floor(cy - h * 1.2)); r <= Math.min(ROWS - 1, Math.ceil(cy + h * 1.2)); r++) for (let c = 0; c < COLS; c++) {
+        const dx = (c - COLS / 2) * ASPECT / (h * 2.2), dy = (r - cy) / (h * 0.9), fall = Math.exp(-2.6 * (dx * dx + dy * dy)), i = r * COLS + c;
         if (lum[i] < 0.05 && hash3(r, c, 7) % 100 < 45 * fall) set(i, 0.12 * ha, PAL.rose);   // thins out smoothly towards the edge
       }
-      let x = COLS / 2 - (widths.reduce((a, b) => a + b, 0) + gap * (digits.length - 1)) / 2;
-      digits.forEach((ch, i) => {
-        sprite(SP["d" + ch], { x: x + widths[i] / 2, y: cy, h, alpha: smoothstep(0, 0.4, tt), lo: 0.2, gain: 1.7,
-          show: (u, v) => smoothstep(Math.abs(v - 0.5) * 1.5, Math.abs(v - 0.5) * 1.5 + 0.3, tt * 1.1),
-          color: (u, v, d) => lerp3(lerp3(GOLD, ROSE, v + 0.15 * Math.sin(u * 4 - t * 1.6 * FLICK)), PAL.ivory, clamp(d - 0.6) * 1.1) });
-        x += widths[i] + gap;
-      });
+      sprite(sp, { x: COLS / 2, y: cy, h, alpha: smoothstep(0, 0.4, tt), lo: 0.2, gain: 1.7,
+        show: (u, v) => smoothstep(u * 0.9 - 0.05, u * 0.9 + 0.2, wipe),
+        color: (u, v, d) => lerp3(lerp3(GOLD, ROSE, v + 0.15 * Math.sin(u * 4 - t * 1.6 * FLICK)), PAL.ivory, clamp(d - 0.6) * 1.1 + 0.6 * Math.exp(-Math.pow(wipe - u * 0.9 - 0.1, 2) / 0.008)) });
       if (!reduce) {
         confetti(t - 2.2, 0, 32, 60, 3);
         for (const [bt, bx, by] of BURSTS) firework((t - bt) * 0.72, bx * COLS, by * ROWS, Math.round(bt * 10), Math.round(bx * 10));
@@ -499,9 +496,8 @@
     return lerp3([col[0] * k, col[1] * k, col[2] * k], [1, 1, 0.95], clamp(d - 0.85) * 2);
   }
 
-  // scene 3: a fairy appears from nowhere, waves her wand and writes "Happy Birthday" in the air; that fades, and flowers
-  // grow in from the left and right (one from above and one from below on each side). Then the cake.
-  const MG = { arm: 2.2, armD: 1.4, wandAt: 3.5, wave: 4.4, hbdAt: 6.0, hbdD: 2.8, hbdOut: 12.3, hbdOutD: 3, fairyOut: 14.9, flowers: 15.4, flowersD: 3.8, end: 22 };
+  // scene 3: a fairy appears from nowhere, waves her wand and writes "Happy Birthday" and Novshita in the air; that fades. Then the cake.
+  const MG = { arm: 2.2, armD: 1.4, wandAt: 3.5, wave: 4.4, hbdAt: 6.0, hbdD: 2.8, hbdOut: 13, hbdOutD: 3, fairyOut: 15.6, end: 17 };
   // the arm (shoulder to the sparkle at her hand) is drawn on its own so it can move; the rest of her holds still
   const armArt = (u, v) => {
     const x = u * 96, y = v * 71, a = smoothstep(61, 63, x) * smoothstep(20, 22, y) * (1 - smoothstep(36, 38, y)), b = smoothstep(73, 75, x) * smoothstep(11, 13, y) * (1 - smoothstep(36, 38, y));
@@ -509,12 +505,13 @@
   };
   const magic = {
     grid: HI, glow: 0.55,
-    start() { say("Tinker Bell appears, reaches out her hand, takes her magic wand, waves it and writes Happy Birthday in the air. Then flowers grow in from the sides."); },
+    start() { say("Tinker Bell appears, reaches out her hand, takes her magic wand, waves it and writes Happy Birthday and Novshita in the air."); },
     frame(t) {
       backdrop(t);
       const wide = W / H >= 1.15, fh = ROWS * (wide ? 0.72 : 0.5);
-      const L = wide ? { fx: COLS * 0.27, fy: ROWS * 0.54, bx: COLS * 0.66, by: ROWS * 0.42, bh: Math.min(ROWS * 0.42, COLS * 0.5 / 2.16) }
-                     : { fx: COLS * 0.4, fy: ROWS * 0.7, bx: COLS * 0.5, by: ROWS * 0.27, bh: Math.min(ROWS * 0.3, COLS * 0.9 / 2.16) };
+      const HA = SP.hbd.cols * KX / SP.hbd.rows / 0.5;      // width of the lettering in cells per row of height
+      const L = wide ? { fx: COLS * 0.27, fy: ROWS * 0.54, bx: COLS * 0.68, by: ROWS * 0.34, bh: Math.min(ROWS * 0.2, COLS * 0.5 / HA) }
+                     : { fx: COLS * 0.4, fy: ROWS * 0.7, bx: COLS * 0.5, by: ROWS * 0.2, bh: Math.min(ROWS * 0.15, COLS * 0.92 / HA) };
       const SH = [0.646, 0.338];                                            // her shoulder, as a fraction of the picture
       // everything about the wand at time tt: the arm angle, where her hand is, and where the wand's tip is
       const geom = (tt) => {
@@ -569,22 +566,10 @@
             return wipe * dis;
           },
           color: (u, v, d) => lerp3(lerp3([0.92, 0.8, 0.52], PAL.ivory, v), PAL.ivory, 0.15 + 0.1 * Math.sin(t * 4 * FLICK + u * 20) + 0.7 * Math.exp(-Math.pow(he - u * 0.7 - 0.12, 2) / 0.008)) });   // a bright edge travels along the words as they appear
-      }
-      // 5) flowers grow in from both sides
-      const gf = clamp((t - MG.flowers) / MG.flowersD);
-      if (gf > 0) {
-        const fh2 = Math.min(ROWS * 0.55, COLS * 0.32), fw = SP.flower.cols * (fh2 / SP.flower.rows) * KX / ASPECT;
-        [[-1, 0], [-1, 1], [1, 0], [1, 1]].forEach(([side, top], i) => {       // top = 1: hangs from above
-          const g = clamp((t - MG.flowers - (top ? 0.3 : 0)) / MG.flowersD), slide = (1 - easeOut(g)) * fw * 0.6;
-          sprite(SP.flower, { x: side < 0 ? fw / 2 + 2 - slide : COLS - fw / 2 - 2 + slide, y: top ? fh2 / 2 + ROWS * 0.01 : ROWS - fh2 / 2 - ROWS * 0.01, h: fh2,
-            flipX: side > 0, flipY: !!top, rot: reduce ? 0 : 0.03 * Math.sin(t * 0.9 + i * 1.7), lo: 0.25, gain: 1.8, alpha: smoothstep(0, 0.15, g),
-            show: (u, v) => smoothstep(1.1 - g * 1.3 - 0.14, 1.1 - g * 1.3, v),
-            color: (u, v, d) => lerp3(lerp3([0.9, 0.6, 0.7], [0.72, 0.65, 0.92], v), PAL.ivory, clamp(d - 0.55) * 1.3 + 0.12 * Math.sin(t * 3 * FLICK + u * 17 + v * 9)) });
-        });
-        if (!reduce) for (let k = 0; k < 14; k++) {                                  // petals drifting down
-          const age = (t * 0.25 + rnd(k, 37)) % 1;
-          dust(age * ROWS, (rnd(k, 38) * 0.95 + 0.025) * COLS + 6 * Math.sin(t + k), 0.7 * gf * (1 - age * 0.5), [0.9, 0.65, 0.75], k);
-        }
+        const nq = SP.name, nh = L.bh * 1.4, n0 = MG.hbdAt + MG.hbdD * 0.7, ne = easeOut(clamp((t - n0) / 1.6));      // then the name, bigger, on a line of its own
+        sprite(nq, { x: L.bx, y: L.by + L.bh / 2 + nh / 2 + L.bh * 0.05 + bob, h: nh, lo: 0.3, gain: 2.2, alpha: smoothstep(n0, n0 + 0.5, t),
+          show: (u, v) => smoothstep(u * 0.9 - 0.05, u * 0.9 + 0.2, ne) * clamp((noise2(u * 3, v * 3) - (g2 * 1.4 - 0.2)) * 6),
+          color: (u, v, d) => lerp3(lerp3([0.92, 0.8, 0.52], PAL.ivory, v), PAL.ivory, 0.15 + 0.1 * Math.sin(t * 4 * FLICK + u * 20) + 0.7 * Math.exp(-Math.pow(ne - u * 0.9 - 0.12, 2) / 0.008)) });
       }
       motes(t, 0.4);
       if (t > MG.end) return "next";
@@ -1005,7 +990,7 @@
     if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === " ") { feed(260); e.preventDefault(); }
   });
   function goto(i) { if (!exiting) { btn.hidden = true; exiting = { to: i, at: performance.now() }; } }
-  const TITLES = ["A curtain of butterflies", "You are " + C.age, "A fairy and flowers", "Make a wish", "A letter for you", "The garden"];
+  const TITLES = ["A curtain of butterflies", "You are " + C.age, "A fairy", "Make a wish", "A letter for you", "The garden"];
   const setDocTitle = () => { document.title = TITLES[cur] + " \u2013 Happy birthday"; };
   function enter(i, now) {
     clearUI(); cur = i; t0 = now; setDocTitle();

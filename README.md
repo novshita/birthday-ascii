@@ -4,7 +4,7 @@ A small, private birthday page drawn as glowing, coloured ASCII art that fills t
 
 1. **Butterfly curtain**: sweep the cursor, or scroll, to make it swing and part. It opens by itself after about 11 seconds.
 2. **The 22**: the age opens under a soft halo, then fireworks and confetti.
-3. **Fairy**: Tinker Bell appears out of sparkles, waves her wand and writes "Happy Birthday" in the air. It fades and flowers grow in from both sides.
+3. **Fairy**: Tinker Bell appears out of sparkles, waves her wand and writes "Happy Birthday" in the air. It fades.
 4. **Cake** with flickering candles that light the cake. Scroll, swipe or press the down arrow to blow them out, then keep going.
 5. **A letter** to yourself, typed out beside a floating envelope, with highlighted phrases and a closing line in big block letters.
 6. **A bouquet** that grows in a garden, with an affirmation typed beside it for each flower. A Replay button appears at the end.
@@ -42,7 +42,7 @@ Everything personal is in `js/config.js`:
 - `finale`: the last line, in big block letters. Only the letters A D E I M N O R S U Y and spaces are available. To use others, add them to `BLOCK` in `js/main.js`
 - `affirmations`: one per flower
 
-Edit the text and refresh. The age picture only exists for the digits 1 to 9 (`art/numbers.txt`).
+Edit the text and refresh. The age scene shows a picture, "cheers to 22" (`art/numbers.txt`), so changing `age` in the config only changes the text for screen readers; replace the picture and run `python3 tools/build-sprites.py` to change it.
 
 ## Structure
 
@@ -55,7 +55,7 @@ birthday-ascii/
 ├── js/main.js           renderer (cells -> characters -> glow), the six scenes, scene manager
 ├── js/pics.js           cake, envelope and bouquet as coloured cell grids (generated)
 ├── js/curtain.js        the butterfly curtain as a cell grid (generated)
-├── js/sprites.js        fairy, "Happy Birthday", flowers and the digits (generated)
+├── js/sprites.js        fairy, "Happy Birthday", the name and the digits (generated)
 ├── art/                 source pictures (see below)
 ├── tools/draw_art.py    draws the cake, envelope and bouquet from shapes
 ├── tools/build-pics.py  turns those drawings into js/pics.js
@@ -72,7 +72,7 @@ Do not edit the three generated files in `js/` by hand: change the source and re
 |---|---|---|
 | Cake, envelope, bouquet | shapes in `tools/draw_art.py` (colours, sizes, candles, flowers) | `python3 tools/build-pics.py` |
 | Butterfly curtain | `art/curtain.jpg` | `python3 tools/build-curtain.py` |
-| Fairy, "Happy Birthday", flowers, digits | text pictures `art/fairy.txt`, `hbd.txt`, `flower_animation.txt`, `numbers.txt` | `python3 tools/build-sprites.py` |
+| Fairy, "Happy Birthday", the name, digits | text pictures `art/fairy.txt`, `hbd.txt`, `name.txt`, `numbers.txt` | `python3 tools/build-sprites.py` |
 
 The builders need Python with Pillow and numpy. Each one turns a picture into a grid of coloured cells, because the browser can't read image files straight from a folder.
 
